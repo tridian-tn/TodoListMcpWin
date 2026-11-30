@@ -58,6 +58,18 @@ No test caught it because every multi-value fixture was either hand-written with
 by this server, which writes `&#xA;`. Both are character references and survive normalisation; only
 a file ToDoList saved has the literal form. See #61.
 
+**The same applied to the tab in an auto list's LISTDATA.** A list's declared values come first, then
+a tab, then the values the app has collected into it. ToDoList writes that tab literally too, so
+normalisation turned it into a space and merged the two halves — a normalising parser reduces
+`one\r\ntwo\tthree\r\nfour` to `one two three four`, a single run-together item. Confirmed from a 9.2
+save: two literal tabs in the file and no character references of any kind.
+
+Two details from that save worth knowing. The app writes the separator **even when nothing has been
+collected**, so `LISTDATA="red\ngreen\t"` is normal and the half after the tab has to contribute no
+items rather than one blank one. And it accumulates values written *through this server* into the
+list on its own — a task value this server wrote turned up in the collected half after the app had
+opened and saved the file.
+
 **ToDoList 9.2 reads character references in attributes, so writing them back is safe.** Worth
 recording because it's load-bearing and not obvious: the app writes literal newlines and never
 references, and it uses its own XML parser rather than MSXML, so nothing about its own output told us

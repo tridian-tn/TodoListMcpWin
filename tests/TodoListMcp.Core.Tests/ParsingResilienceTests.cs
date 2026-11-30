@@ -38,6 +38,27 @@ public class ParsingResilienceTests
     }
 
     [Fact]
+    public void A_literal_tab_in_listdata_still_separates_declared_from_auto_collected_items()
+    {
+        // LISTDATA holds a list's declared items, then a tab, then the values the app has collected
+        // into it. ToDoList writes that tab literally, and attribute-value normalisation turns a
+        // literal tab into a space just as it does a newline — which would have merged the two halves
+        // into one run-together item. Written with a real tab and real CRLFs here; the existing
+        // coverage used &#9; and &#10;, which are the forms that always worked.
+        var doc = TodoListDocument.Parse(
+            "<?xml version=\"1.0\" encoding=\"utf-16\"?>"
+            + "<TODOLIST PROJECTNAME=\"P\" NEXTUNIQUEID=\"2\">"
+            + "<CUSTOMATTRIBDEF ID=\"FREE\" TYPE=\"768\" ENABLED=\"1\" LISTDATA=\"one\r\ntwo\tthree\r\nfour\"/>"
+            + "<TASK ID=\"1\" TITLE=\"t\"/></TODOLIST>",
+            TestData.Clock);
+
+        // Both halves surface in order, with neither the tab nor a carriage return riding along.
+        Assert.Equal(
+            new[] { "one", "two", "three", "four" },
+            doc.GetCustomAttributeDefinitions().Single().ListItems);
+    }
+
+    [Fact]
     public void A_character_reference_carriage_return_survives_an_unrelated_save()
     {
         // A CR written as &#xD; is exempt from XML end-of-line handling, so it means a carriage

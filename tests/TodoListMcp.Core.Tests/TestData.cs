@@ -63,4 +63,17 @@ internal static class TestData
         Assert.True(File.Exists(path), $"Custom-field fixture not found at {path}");
         return path;
     }
+
+    /// <summary>
+    /// A real ToDoList 9.2 save carrying two auto lists whose LISTDATA has accumulated values, so the
+    /// tab separating a list's declared items from its collected ones appears as the app writes it —
+    /// literally, which attribute-value normalisation would turn into a space. Kept separate from
+    /// <see cref="CustomFieldFilePath"/> so that fixture's hand-authored time period stays intact.
+    /// </summary>
+    public static string AutoListFilePath()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "CustomFields-AutoList-ToDoList92.tdl");
+        Assert.True(File.Exists(path), $"Auto-list fixture not found at {path}");
+        return path;
+    }
 }
