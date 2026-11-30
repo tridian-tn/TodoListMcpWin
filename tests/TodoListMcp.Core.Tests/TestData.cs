@@ -50,4 +50,17 @@ internal static class TestData
         Assert.True(File.Exists(path), $"Recurrence fixture not found at {path}");
         return path;
     }
+
+    /// <summary>
+    /// A real ToDoList 9.2 (APPVER 9.2.13.0) save carrying one custom-field value per data type on
+    /// task 1, with the definitions and one of the time periods authored in the app itself. Used to
+    /// check the write encodings against what ToDoList actually writes rather than against a reading
+    /// of its source — see docs/custom-field-format-smoke-test.md.
+    /// </summary>
+    public static string CustomFieldFilePath()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "CustomFields-ToDoList92.tdl");
+        Assert.True(File.Exists(path), $"Custom-field fixture not found at {path}");
+        return path;
+    }
 }

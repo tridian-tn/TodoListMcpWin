@@ -61,8 +61,9 @@ public sealed class TodoListDocument
         XDocument doc;
         try
         {
-            using var stream = File.OpenRead(path);
-            doc = XDocument.Load(stream, LoadOptions.PreserveWhitespace);
+            using var reader = WithoutAttributeNormalisation(new XmlTextReader(path));
+            doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+            FoldLineEndings(doc);
         }
         catch (XmlException ex)
         {
@@ -77,13 +78,63 @@ public sealed class TodoListDocument
         XDocument doc;
         try
         {
-            doc = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
+            using var reader = WithoutAttributeNormalisation(new XmlTextReader(new StringReader(xml)));
+            doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+            FoldLineEndings(doc);
         }
         catch (XmlException ex)
         {
             throw new InvalidTdlException($"Document is not valid XML: {ex.Message}", ex);
         }
         return new TodoListDocument(doc, clock ?? SystemClock.Instance, null);
+    }
+
+    /// <summary>
+    /// Turns off XML attribute-value normalisation, which both load paths need. ToDoList writes a
+    /// multi-select value and a list's LISTDATA as a literal newline inside the attribute, and writes
+    /// no character references at all; a normalising parser is obliged to replace that newline with a
+    /// space, which silently runs the items together before any of this code sees them. A tab matters
+    /// for the same reason — LISTDATA separates a list's declared items from its auto-collected ones
+    /// with one. CRLF still folds to LF, which is the separator the splitting code expects.
+    ///
+    /// DTD processing is prohibited and the resolver dropped to keep the defaults
+    /// <see cref="XDocument.Load(Stream)"/> applied before.
+    /// </summary>
+    private static XmlTextReader WithoutAttributeNormalisation(XmlTextReader reader)
+    {
+        reader.Normalization = false;
+        reader.DtdProcessing = DtdProcessing.Prohibit;
+        reader.XmlResolver = null;
+        return reader;
+    }
+
+    /// <summary>
+    /// Folds CRLF and a lone CR to LF throughout the document, in attribute values and character data
+    /// alike. Turning normalisation off is wholesale: it stops a newline inside an attribute becoming
+    /// a space, which is the point, but it also switches off end-of-line folding. This puts that back,
+    /// so the only thing that changes versus a normalising parser is that the newline survives — a
+    /// comment's text still arrives with LF endings, and a multi-value attribute no longer carries a
+    /// stray CR into each item.
+    /// </summary>
+    private static void FoldLineEndings(XDocument doc)
+    {
+        foreach (var e in doc.Descendants())
+        {
+            foreach (var a in e.Attributes())
+            {
+                var folded = Fold(a.Value);
+                if (!ReferenceEquals(folded, a.Value)) a.Value = folded;
+            }
+            foreach (var t in e.Nodes().OfType<XText>())
+            {
+                var folded = Fold(t.Value);
+                if (!ReferenceEquals(folded, t.Value)) t.Value = folded;
+            }
+        }
+
+        // Returns the same instance when there's nothing to fold, so untouched nodes aren't rewritten.
+        static string Fold(string value) =>
+            value.Contains('\r') ? value.Replace("\r\n", "\n").Replace('\r', '\n') : value;
     }
 
     /// <summary>Saves back to <see cref="FilePath"/> atomically (temp file + replace).</summary>

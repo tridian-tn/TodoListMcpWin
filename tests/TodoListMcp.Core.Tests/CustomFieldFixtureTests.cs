@@ -1,0 +1,145 @@
+using System.Globalization;
+using TodoListMcp.Core;
+using TodoListMcp.Core.Model;
+
+namespace TodoListMcp.Core.Tests;
+
+/// <summary>
+/// Checks the custom-field write encodings against a tasklist ToDoList 9.2 saved itself, rather than
+/// against a reading of its source. Every other test in the suite asserts the expected on-disk string
+/// from the C++ we read; if that reading were wrong they'd all still pass while every value this
+/// server writes differed from the app's. These tests take the app's own output as the expectation,
+/// so the next format change fails here instead of going unnoticed.
+///
+/// How the fixture was made, and how to remake it, is in docs/custom-field-format-smoke-test.md.
+/// </summary>
+public class CustomFieldFixtureTests
+{
+    private const int TaskId = 1;
+
+    private static TodoListDocument Fixture() => TodoListDocument.Load(TestData.CustomFieldFilePath());
+
+    private static string? StoredValue(TodoListDocument doc, string id) =>
+        doc.GetTask(TaskId)!.CustomFields.FirstOrDefault(f => f.Id == id)?.Value;
+
+    [Fact]
+    public void The_fixture_really_was_saved_by_the_app()
+    {
+        // The whole point of this file is that the expectations come from ToDoList, so guard against
+        // it being quietly replaced by something this server wrote: the app stamps its own version
+        // into APPVER on save, and this server never writes the VALUEDISPLAY mirror.
+        var raw = File.ReadAllText(TestData.CustomFieldFilePath(), System.Text.Encoding.Unicode);
+
+        Assert.Contains("APPVER=\"9.2", raw);
+        Assert.Contains("VALUEDISPLAY=\"01/12/2026 14:30\"", raw);
+    }
+
+    [Theory]
+    [InlineData("SDATE", "2026-12-01T14:30")]
+    [InlineData("SEFFD", "2.5 days")]
+    [InlineData("SEFFH", "3h")]
+    [InlineData("SBOOL", "true")]
+    [InlineData("SINT", "007")]
+    [InlineData("SDBL", "3.5")]
+    [InlineData("SFRAC", "3/4")]
+    [InlineData("STEXT", "plain text")]
+    [InlineData("SSTAGE", "alpha")]
+    [InlineData("STAGS", "RED\nBlue\nred")]
+    public void Writing_a_natural_value_reproduces_what_the_app_has_on_disk(string id, string natural)
+    {
+        // The expectation is read out of the fixture rather than written here, so this can't drift
+        // from the app's own output.
+        var doc = Fixture();
+        var fromApp = StoredValue(doc, id);
+        Assert.NotNull(fromApp);
+
+        doc.UpdateTask(TaskId, new UpdateTaskRequest
+        {
+            CustomFields = new[] { new CustomFieldSet { Id = id, Value = natural } },
+        });
+
+        Assert.Equal(fromApp, StoredValue(doc, id));
+    }
+
+    [Fact]
+    public void A_zoned_date_matches_the_app_when_the_machine_is_on_utc()
+    {
+        // Deliberately not in the theory above: a zoned value converts to local time, so the serial
+        // the app recorded only matches ours on a machine at the same offset as the one that saved
+        // the fixture (GMT, which is UTC+0 in December). The timezone-independent assertion — that a
+        // Z value and its +01:00 equivalent agree — lives in CustomFieldCoercionTests.
+        if (TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 1)) != TimeSpan.Zero) return;
+
+        var doc = Fixture();
+        var fromApp = StoredValue(doc, "SZONED");
+
+        doc.UpdateTask(TaskId, new UpdateTaskRequest
+        {
+            CustomFields = new[] { new CustomFieldSet { Id = "SZONED", Value = "2026-12-01T14:30:00Z" } },
+        });
+
+        Assert.Equal(fromApp, StoredValue(doc, "SZONED"));
+    }
+
+    [Fact]
+    public void A_time_period_the_app_authored_itself_uses_a_space_where_we_use_a_colon()
+    {
+        // SEFF is the one value in the fixture typed into ToDoList's own editor. It writes the amount,
+        // a space, then the unit letter; TDCCADATA::Set writes a colon. Both read back the same way
+        // because GetTimeUnits takes only the last character, which is why the app rendered our
+        // colon form (SEFFD, SEFFH above) without complaint.
+        var fromApp = StoredValue(Fixture(), "SEFF");
+        Assert.Equal("1.000000 H", fromApp);
+
+        var doc = Fixture();
+        doc.UpdateTask(TaskId, new UpdateTaskRequest
+        {
+            CustomFields = new[] { new CustomFieldSet { Id = "SEFF", Value = "1h" } },
+        });
+        Assert.Equal("1.000000:H", StoredValue(doc, "SEFF"));
+    }
+
+    [Fact]
+    public void The_app_rendered_every_value_it_read_from_us()
+    {
+        // VALUEDISPLAY is ToDoList's own rendering of what it parsed, so a non-empty one on each
+        // field is the app confirming it understood the value. An empty one means it didn't: that's
+        // what a time period with a lowercase unit letter produces, since IsValidUnits is
+        // case-sensitive and FormatTimePeriod returns "" for anything it rejects.
+        var raw = File.ReadAllText(TestData.CustomFieldFilePath(), System.Text.Encoding.Unicode);
+
+        foreach (var (id, display) in new[]
+        {
+            ("SEFFD", "2.50 D"),
+            ("SEFFH", "3.00 H"),
+            ("SINT", "7"),
+            ("SDBL", "3.50"),
+            ("SFRAC", "0.75"),
+            ("SSTAGE", "Alpha"),
+            ("STAGS", "red, blue"),
+        })
+        {
+            Assert.Contains($"ID=\"{id}\" VALUE=", raw);
+            Assert.Contains($"VALUEDISPLAY=\"{display}\"", raw);
+        }
+    }
+
+    [Fact]
+    public void The_definitions_read_back_with_the_types_they_were_given()
+    {
+        var defs = Fixture().GetCustomAttributeDefinitions().ToDictionary(d => d.Id);
+
+        Assert.Equal(CustomFieldDataType.Date, defs["SDATE"].DataType);
+        Assert.Equal(CustomFieldDataType.TimePeriod, defs["SEFFH"].DataType);
+        Assert.Equal(CustomFieldDataType.Bool, defs["SBOOL"].DataType);
+        Assert.Equal(CustomFieldDataType.Integer, defs["SINT"].DataType);
+        Assert.Equal(CustomFieldDataType.Double, defs["SDBL"].DataType);
+        Assert.Equal(CustomFieldDataType.Fraction, defs["SFRAC"].DataType);
+        Assert.Equal(CustomFieldDataType.String, defs["STEXT"].DataType);
+
+        Assert.Equal(CustomFieldListType.Fixed, defs["SSTAGE"].ListType);
+        Assert.Equal(new[] { "Alpha", "Beta" }, defs["SSTAGE"].ListItems);
+        Assert.Equal(CustomFieldListType.FixedMulti, defs["STAGS"].ListType);
+        Assert.Equal(new[] { "red", "green", "blue" }, defs["STAGS"].ListItems);
+    }
+}
