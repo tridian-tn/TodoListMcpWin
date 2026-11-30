@@ -32,6 +32,13 @@ public class CustomFieldFixtureTests
 
         Assert.Contains("APPVER=\"9.2", raw);
         Assert.Contains("VALUEDISPLAY=\"01/12/2026 14:30\"", raw);
+
+        // It also only guards the original bug while its multi-value attributes hold *literal*
+        // newlines. Re-serialising it through this server turns those into &#xA; references, which
+        // parse cleanly — so every assertion in this file would keep passing while testing nothing.
+        // APPVER and VALUEDISPLAY both survive that round trip, so they can't catch it; this can.
+        Assert.DoesNotContain("&#xA;", raw);
+        Assert.Matches("LISTDATA=\"[^\"]*\r?\n", raw);
     }
 
     [Theory]
@@ -143,6 +150,45 @@ public class CustomFieldFixtureTests
         {
             Assert.Contains($"ID=\"{id}\" VALUE=", raw);
             Assert.Contains($"VALUEDISPLAY=\"{display}\"", raw);
+        }
+    }
+
+    [Fact]
+    public void Every_value_survives_a_save_and_reload_from_disk()
+    {
+        // The rest of this file inspects the in-memory document. This covers the disk round trip,
+        // where the writer re-encodes the app's literal newlines as character references: they have
+        // to read back as the same characters and the same items, or a save of one unrelated field
+        // would quietly flatten every multi-value field on the task.
+        var doc = Fixture();
+        var before = doc.GetTask(TaskId)!.CustomFields.ToDictionary(f => f.Id, f => f.Value);
+        Assert.Equal("red\r\nblue", before["STAGS"]);   // the app's CRLF, as loaded
+
+        doc.UpdateTask(TaskId, new UpdateTaskRequest { Priority = 7 });
+
+        var path = Path.Combine(Path.GetTempPath(), $"tdl-fixture-roundtrip-{Guid.NewGuid():N}.tdl");
+        try
+        {
+            doc.SaveAs(path);
+            var reloaded = TodoListDocument.Load(path);
+            var after = reloaded.GetTask(TaskId)!.CustomFields.ToDictionary(f => f.Id, f => f.Value);
+
+            // Every raw value, character for character — the CRLF included, since nothing loaded is
+            // rewritten and the writer's references decode back to exactly what they encoded.
+            Assert.Equal(before, after);
+
+            // And they still split into items on the way back out.
+            Assert.Equal(
+                new[] { "red", "blue" },
+                reloaded.GetTask(TaskId)!.CustomFields.Single(f => f.Id == "STAGS").Values);
+
+            var defs = reloaded.GetCustomAttributeDefinitions().ToDictionary(d => d.Id);
+            Assert.Equal(new[] { "red", "green", "blue" }, defs["STAGS"].ListItems);
+            Assert.Equal(new[] { "Alpha", "Beta" }, defs["SSTAGE"].ListItems);
+        }
+        finally
+        {
+            File.Delete(path);
         }
     }
 
