@@ -59,6 +59,38 @@ public class ParsingResilienceTests
     }
 
     [Fact]
+    public void An_auto_list_with_nothing_declared_still_yields_its_collected_values()
+    {
+        // The likely state of an auto list created empty in ToDoList and typed into since: nothing
+        // before the tab, everything after it. The empty half has to contribute no items rather than
+        // a leading blank one.
+        var doc = TodoListDocument.Parse(
+            "<?xml version=\"1.0\" encoding=\"utf-16\"?>"
+            + "<TODOLIST PROJECTNAME=\"P\" NEXTUNIQUEID=\"2\">"
+            + "<CUSTOMATTRIBDEF ID=\"FREE\" TYPE=\"256\" ENABLED=\"1\" LISTDATA=\"\tone\r\ntwo\"/>"
+            + "<TASK ID=\"1\" TITLE=\"t\"/></TODOLIST>",
+            TestData.Clock);
+
+        Assert.Equal(new[] { "one", "two" }, doc.GetCustomAttributeDefinitions().Single().ListItems);
+    }
+
+    [Fact]
+    public void Only_the_first_tab_in_listdata_divides_declared_from_collected()
+    {
+        // ToDoList writes one tab, so a second is malformed input rather than a case to support. The
+        // first wins and the rest stays inside its item, which at least keeps the declared half
+        // intact; recorded so a future change to the split has something to contradict it.
+        var doc = TodoListDocument.Parse(
+            "<?xml version=\"1.0\" encoding=\"utf-16\"?>"
+            + "<TODOLIST PROJECTNAME=\"P\" NEXTUNIQUEID=\"2\">"
+            + "<CUSTOMATTRIBDEF ID=\"FREE\" TYPE=\"256\" ENABLED=\"1\" LISTDATA=\"a\tb\tc\"/>"
+            + "<TASK ID=\"1\" TITLE=\"t\"/></TODOLIST>",
+            TestData.Clock);
+
+        Assert.Equal(new[] { "a", "b\tc" }, doc.GetCustomAttributeDefinitions().Single().ListItems);
+    }
+
+    [Fact]
     public void A_character_reference_carriage_return_survives_an_unrelated_save()
     {
         // A CR written as &#xD; is exempt from XML end-of-line handling, so it means a carriage

@@ -1,3 +1,4 @@
+using System.Text;
 using TodoListMcp.Core;
 
 namespace TodoListMcp.Core.Tests;
@@ -75,5 +76,23 @@ internal static class TestData
         var path = Path.Combine(AppContext.BaseDirectory, "Assets", "CustomFields-AutoList-ToDoList92.tdl");
         Assert.True(File.Exists(path), $"Auto-list fixture not found at {path}");
         return path;
+    }
+
+    /// <summary>
+    /// Asserts a fixture really was written by ToDoList rather than regenerated through this server.
+    /// Both custom-field fixtures are only worth having while they hold the literal tabs and newlines
+    /// the app writes — our own writer turns every one of those into a character reference, which
+    /// parses cleanly and would leave the assertions that depend on them passing against a file that
+    /// tested nothing. Shared so that a spelling learned about here reaches every fixture at once.
+    /// </summary>
+    public static void AssertAppAuthored(string path)
+    {
+        var raw = File.ReadAllText(path, Encoding.Unicode);
+
+        Assert.Contains("APPVER=\"9.2", raw);
+        foreach (var reference in new[] { "&#9;", "&#x9;", "&#10;", "&#xA;", "&#13;", "&#xD;" })
+        {
+            Assert.DoesNotContain(reference, raw);
+        }
     }
 }

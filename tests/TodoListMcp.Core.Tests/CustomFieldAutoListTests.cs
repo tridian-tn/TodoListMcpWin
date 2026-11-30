@@ -15,6 +15,8 @@ namespace TodoListMcp.Core.Tests;
 /// </summary>
 public class CustomFieldAutoListTests
 {
+    // Loaded per call on purpose: one test here mutates its document, and a shared instance would
+    // carry that into the others.
     private static TodoListDocument Fixture() => TodoListDocument.Load(TestData.AutoListFilePath());
 
     private static CustomAttributeDefinition Def(string id) =>
@@ -23,15 +25,14 @@ public class CustomFieldAutoListTests
     [Fact]
     public void The_fixture_holds_a_literal_tab_as_the_app_wrote_it()
     {
-        // The whole point of this asset. ToDoList writes no character references at all, so if this
-        // file were ever regenerated through this server the tab would become &#9; — which parses
-        // cleanly and would leave the assertions below passing against a file testing nothing.
+        TestData.AssertAppAuthored(TestData.AutoListFilePath());
+
+        // And the tab is inside a LISTDATA attribute, which is the whole point of this asset. A bare
+        // search for a tab would also be satisfied by one in the sample's own task data, leaving the
+        // assertions below passing on a file that had lost the thing they rely on.
         var raw = File.ReadAllText(TestData.AutoListFilePath(), Encoding.Unicode);
 
-        Assert.Contains("APPVER=\"9.2", raw);
-        Assert.Contains('\t', raw);
-        Assert.DoesNotContain("&#9;", raw);
-        Assert.DoesNotContain("&#x9;", raw);
+        Assert.Matches("LISTDATA=\"[^\"]*\t", raw);
     }
 
     [Fact]
