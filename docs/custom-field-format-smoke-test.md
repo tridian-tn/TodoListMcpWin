@@ -58,11 +58,34 @@ No test caught it because every multi-value fixture was either hand-written with
 by this server, which writes `&#xA;`. Both are character references and survive normalisation; only
 a file ToDoList saved has the literal form. See #61.
 
-The reader now loads through `XmlTextReader` with `Normalization = false`. One trap in doing that:
-normalisation is wholesale, so turning it off also disables end-of-line folding — CRLF then survives
-into comment text and leaves a stray CR on each item (`"Alpha\r"`). `TodoListDocument.FoldLineEndings`
-puts the folding back over attributes and character data, so the only behaviour that changes is the
-one intended: the newline itself survives.
+**ToDoList 9.2 reads character references in attributes, so writing them back is safe.** Worth
+recording because it's load-bearing and not obvious: the app writes literal newlines and never
+references, and it uses its own XML parser rather than MSXML, so nothing about its own output told us
+whether it could read the other form. Checked directly — a tasklist round-tripped through this server
+(so `VALUE="red&#xD;&#xA;blue"`, `LISTDATA="Alpha&#xD;&#xA;Beta"`) opens in 9.2.13.0 with the
+multi-select showing `red, blue` and both dropdowns offering their items individually.
+
+That only covers 9.2.13.0. An older build opening the same file is untested and can't be tested from
+here, so if the server ever needs to target one, re-check it.
+
+The reader now loads through `XmlTextReader` with `Normalization = false`. Two traps in doing that,
+both worth knowing before touching it again:
+
+- **Normalisation is wholesale.** Turning it off also disables end-of-line handling, so a value
+  arrives with whatever line endings the file holds — CRLF from ToDoList, which leaves a stray CR on
+  each item (`"Alpha\r"`) and in comment text.
+- **Folding it back afterwards is wrong**, which is how the first attempt at this got it. By then a CR
+  that arrived as `&#xD;` can't be told from a literal one, and the spec exempts the reference from
+  end-of-line handling precisely because it means a carriage return. This server's own writer emits
+  `&#xD;` for a CR in an attribute, so folding would rewrite a scalar custom value or a `METADATA`
+  blob containing CRLF — and the next unrelated save would commit it.
+
+So nothing loaded is rewritten. The two places that split a value into items drop the carriage return
+there (`SplitItems`, `DecodeListData`), which is right anyway since a CR beside the separator belongs
+to the line break rather than to the item, and `ReadComments` tidies line endings for its caller.
+ToDoList's own separator is a bare LF — `const TCHAR NEWLINE = '\n'` at the top of
+`TDCCustomAttribData.cpp` — so writing LF matches the app's convention; the CRLF in its files comes
+from its serialiser, not from the value.
 
 
 **A date field needs `TDCCAF_SHOWTIMEOFDAY` (0x20) in `FEATURES` or the time is dropped.** The first

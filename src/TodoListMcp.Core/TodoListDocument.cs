@@ -337,7 +337,7 @@ public sealed class TodoListDocument
         var text = child is not null ? child.Value : (string?)e.Attribute("COMMENTS");
 
         // ToDoList writes CRLF here, and the reader no longer folds line endings in character data
-        // (see FoldAttributeLineEndings for why), so tidy them for the caller instead. Only this
+        // (see WithoutAttributeNormalisation for why), so tidy them for the caller instead. Only this
         // projection changes — the element keeps what the app wrote, so a save stays faithful and the
         // rich CUSTOMCOMMENTS payload beside it is never touched.
         if (text is null || !text.Contains('\r')) return text;
