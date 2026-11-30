@@ -363,7 +363,8 @@ for it (a `<CUSTOMATTRIB>` element).
   > written. The on-disk forms all still work, so anything already passing ToDoList's own encoding is
   > unaffected; the table above is what else is accepted. Two other changes to watch: setting a `bool`
   > to `false` now **clears** the field, and for an **icon** list `ListItems` holds image names rather
-  > than the raw `image:label` tags (the labels moved to `ListItemLabels`).
+  > than the raw `image:label` tags (the labels moved to `ListItemLabels`). The encodings track
+  > **ToDoList 9.2**, which is the version they're verified against.
 - **Search** — `search_tasks` takes `customFieldId` (match tasks that have the field) and optional
   `customFieldValue` (equals a value or a selected item, or a case-insensitive substring). Note it
   matches the **stored** value, so a date, time period or bool field is matched against its on-disk
