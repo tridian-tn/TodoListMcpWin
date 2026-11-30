@@ -63,7 +63,6 @@ public sealed class TodoListDocument
         {
             using var reader = WithoutAttributeNormalisation(new XmlTextReader(path));
             doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
-            FoldAttributeLineEndings(doc);
         }
         catch (XmlException ex)
         {
@@ -80,7 +79,6 @@ public sealed class TodoListDocument
         {
             using var reader = WithoutAttributeNormalisation(new XmlTextReader(new StringReader(xml)));
             doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
-            FoldAttributeLineEndings(doc);
         }
         catch (XmlException ex)
         {
@@ -95,7 +93,16 @@ public sealed class TodoListDocument
     /// no character references at all; a normalising parser is obliged to replace that newline with a
     /// space, which silently runs the items together before any of this code sees them. A tab matters
     /// for the same reason — LISTDATA separates a list's declared items from its auto-collected ones
-    /// with one. CRLF still folds to LF, which is the separator the splitting code expects.
+    /// with one.
+    ///
+    /// Nothing is folded afterwards to compensate. Turning normalisation off also disables end-of-line
+    /// handling, so a value arrives with whatever line endings the file holds — ToDoList serialises
+    /// CRLF even though its own separator is a bare LF — and the places that split a value into items
+    /// drop the carriage return there instead. Rewriting it here would be indistinguishable from
+    /// rewriting a CR that arrived as an explicit <c>&amp;#xD;</c>, which the XML spec exempts from
+    /// end-of-line handling, or one that belongs to an opaque payload; an unrelated save would then
+    /// commit the change. Readers wanting tidy line endings do it at the point of use, as
+    /// <see cref="ReadComments"/> does.
     ///
     /// DTD processing is prohibited and the resolver dropped to keep the defaults
     /// <see cref="XDocument.Load(Stream)"/> applied before.
@@ -106,28 +113,6 @@ public sealed class TodoListDocument
         reader.DtdProcessing = DtdProcessing.Prohibit;
         reader.XmlResolver = null;
         return reader;
-    }
-
-    /// <summary>
-    /// Folds CRLF and a lone CR to LF in attribute values, which is what a normalising parser would
-    /// have done. Turning normalisation off is wholesale — it stops a newline inside an attribute
-    /// becoming a space, which is the point, but it also switches off end-of-line folding, leaving a
-    /// stray CR on every item of a multi-value attribute ToDoList wrote with CRLF.
-    ///
-    /// Character data is deliberately left exactly as loaded, which is also a small gain in fidelity
-    /// over the normalising reader this replaced. A CR there may be one the app meant to store — an
-    /// opaque CUSTOMCOMMENTS payload is bytes, not text — and a CR written as <c>&amp;#xD;</c> is
-    /// exempt from end-of-line handling altogether, so neither can be folded without risking a
-    /// rewrite that an unrelated save would then commit. Readers that want tidy line endings do it at
-    /// the point of use: see <see cref="ReadComments"/>.
-    /// </summary>
-    private static void FoldAttributeLineEndings(XDocument doc)
-    {
-        foreach (var a in doc.Descendants().Attributes())
-        {
-            if (!a.Value.Contains('\r')) continue;
-            a.Value = a.Value.Replace("\r\n", "\n").Replace('\r', '\n');
-        }
     }
 
     /// <summary>Saves back to <see cref="FilePath"/> atomically (temp file + replace).</summary>

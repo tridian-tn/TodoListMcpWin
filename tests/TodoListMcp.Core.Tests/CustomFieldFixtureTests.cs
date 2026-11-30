@@ -44,7 +44,6 @@ public class CustomFieldFixtureTests
     [InlineData("SFRAC", "3/4")]
     [InlineData("STEXT", "plain text")]
     [InlineData("SSTAGE", "alpha")]
-    [InlineData("STAGS", "RED\nBlue\nred")]
     public void Writing_a_natural_value_reproduces_what_the_app_has_on_disk(string id, string natural)
     {
         // The expectation is read out of the fixture rather than written here, so this can't drift
@@ -59,6 +58,29 @@ public class CustomFieldFixtureTests
         });
 
         Assert.Equal(fromApp, StoredValue(doc, id));
+    }
+
+    [Fact]
+    public void A_multi_select_matches_the_app_item_for_item_though_not_byte_for_byte()
+    {
+        // The one value where our bytes legitimately differ from the app's. ToDoList's own separator
+        // is a bare LF (NEWLINE in TDCCustomAttribData.cpp) and that's what we write, but its
+        // serialiser emits CRLF into the attribute — so the stored strings differ by a carriage
+        // return while the items are identical. Compared item-wise rather than normalising either
+        // side, so a change to the separator itself would still be caught.
+        var doc = Fixture();
+        var fromApp = StoredValue(doc, "STAGS");
+        Assert.Equal("red\r\nblue", fromApp);
+
+        doc.UpdateTask(TaskId, new UpdateTaskRequest
+        {
+            CustomFields = new[] { new CustomFieldSet { Id = "STAGS", Value = "RED\nBlue\nred" } },
+        });
+
+        Assert.Equal("red\nblue", StoredValue(doc, "STAGS"));
+        Assert.Equal(
+            fromApp!.Split('\n').Select(i => i.TrimEnd('\r')),
+            StoredValue(doc, "STAGS")!.Split('\n'));
     }
 
     [Fact]
