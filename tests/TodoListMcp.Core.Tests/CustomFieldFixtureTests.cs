@@ -26,18 +26,14 @@ public class CustomFieldFixtureTests
     public void The_fixture_really_was_saved_by_the_app()
     {
         // The whole point of this file is that the expectations come from ToDoList, so guard against
-        // it being quietly replaced by something this server wrote: the app stamps its own version
-        // into APPVER on save, and this server never writes the VALUEDISPLAY mirror.
+        // it being quietly replaced by something this server wrote.
+        TestData.AssertAppAuthored(TestData.CustomFieldFilePath());
+
         var raw = File.ReadAllText(TestData.CustomFieldFilePath(), System.Text.Encoding.Unicode);
 
-        Assert.Contains("APPVER=\"9.2", raw);
+        // This server never writes the VALUEDISPLAY mirror, and the multi-value attributes have to
+        // hold *literal* newlines for the assertions below to be exercising anything.
         Assert.Contains("VALUEDISPLAY=\"01/12/2026 14:30\"", raw);
-
-        // It also only guards the original bug while its multi-value attributes hold *literal*
-        // newlines. Re-serialising it through this server turns those into &#xA; references, which
-        // parse cleanly — so every assertion in this file would keep passing while testing nothing.
-        // APPVER and VALUEDISPLAY both survive that round trip, so they can't catch it; this can.
-        Assert.DoesNotContain("&#xA;", raw);
         Assert.Matches("LISTDATA=\"[^\"]*\r?\n", raw);
     }
 

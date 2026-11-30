@@ -58,6 +58,18 @@ No test caught it because every multi-value fixture was either hand-written with
 by this server, which writes `&#xA;`. Both are character references and survive normalisation; only
 a file ToDoList saved has the literal form. See #61.
 
+**The same applied to the tab in an auto list's LISTDATA.** A list's declared values come first, then
+a tab, then the values the app has collected into it. ToDoList writes that tab literally too, so
+normalisation turned it into a space and merged the two halves — a normalising parser reduces
+`one\r\ntwo\tthree\r\nfour` to `one two three four`, a single run-together item. Confirmed from a 9.2
+save: two literal tabs in the file and no character references of any kind.
+
+Two details from that save worth knowing. The app writes the separator **even when nothing has been
+collected**, so `LISTDATA="red\ngreen\t"` is normal and the half after the tab has to contribute no
+items rather than one blank one. And it accumulates values written *through this server* into the
+list on its own — a task value this server wrote turned up in the collected half after the app had
+opened and saved the file.
+
 **ToDoList 9.2 reads character references in attributes, so writing them back is safe.** Worth
 recording because it's load-bearing and not obvious: the app writes literal newlines and never
 references, and it uses its own XML parser rather than MSXML, so nothing about its own output told us
@@ -123,6 +135,10 @@ Needed when ToDoList changes its format — the cheap signal for that is `TDL_FI
 2. Open the result in ToDoList, **edit something and save** — it won't write the file otherwise, and
    an unsaved file proves nothing. Setting a value through the app's own editor is better still,
    because then the app authored it.
+3. For the auto lists, **type a value into the Auto single field** before saving. The app only folds
+   values into `LISTDATA` on a UI edit, and the tab separator is what the auto-list fixture exists to
+   capture. What you type doesn't matter — the tests assert the declared half and the one value the
+   harness wrote (`typed-by-server`), not the collected values, so the asset stays reproducible.
 3. Compare. `VALUEDISPLAY` is ToDoList's own rendering of what it read, so it shows whether a value
    was understood, and an empty one on a non-string field means it wasn't.
 
@@ -151,7 +167,11 @@ var defs = string.Concat(
     Def("SFRAC", "Smoke fraction", 8, 1),
     Def("STEXT", "Smoke text", 0, 1),
     Def("SSTAGE", "Smoke stage", 512, 65, "Alpha\nBeta"),
-    Def("STAGS", "Smoke tags", 1024, 65, "red\ngreen\nblue"));
+    Def("STAGS", "Smoke tags", 1024, 65, "red\ngreen\nblue"),
+    // Auto lists, for the tab half of LISTDATA. Give these task values the lists have never seen
+    // (below) so the app has something to collect into them.
+    Def("AFREE", "Auto single", 256, 65, "one\ntwo"),
+    Def("ALOOSE", "Auto multi", 768, 65, "red\ngreen"));
 
 var openTagEnd = xml.IndexOf('>', xml.IndexOf("<TODOLIST", StringComparison.Ordinal)) + 1;
 File.WriteAllText(target, xml[..openTagEnd] + defs + xml[openTagEnd..], new UnicodeEncoding(false, true));
@@ -173,6 +193,9 @@ doc.UpdateTask(1, new UpdateTaskRequest
         new CustomFieldSet { Id = "STEXT", Value = "plain text" },
         new CustomFieldSet { Id = "SSTAGE", Value = "alpha" },
         new CustomFieldSet { Id = "STAGS", Value = "RED\nBlue\nred" },
+        // "typed-by-server" is asserted by CustomFieldAutoListTests, so keep it verbatim.
+        new CustomFieldSet { Id = "AFREE", Value = "typed-by-server" },
+        new CustomFieldSet { Id = "ALOOSE", Value = "blue\nyellow" },
     },
 });
 doc.Save();

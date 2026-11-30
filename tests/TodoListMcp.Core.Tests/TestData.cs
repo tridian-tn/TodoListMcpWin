@@ -1,3 +1,4 @@
+using System.Text;
 using TodoListMcp.Core;
 
 namespace TodoListMcp.Core.Tests;
@@ -62,5 +63,36 @@ internal static class TestData
         var path = Path.Combine(AppContext.BaseDirectory, "Assets", "CustomFields-ToDoList92.tdl");
         Assert.True(File.Exists(path), $"Custom-field fixture not found at {path}");
         return path;
+    }
+
+    /// <summary>
+    /// A real ToDoList 9.2 save carrying two auto lists whose LISTDATA has accumulated values, so the
+    /// tab separating a list's declared items from its collected ones appears as the app writes it —
+    /// literally, which attribute-value normalisation would turn into a space. Kept separate from
+    /// <see cref="CustomFieldFilePath"/> so that fixture's hand-authored time period stays intact.
+    /// </summary>
+    public static string AutoListFilePath()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "CustomFields-AutoList-ToDoList92.tdl");
+        Assert.True(File.Exists(path), $"Auto-list fixture not found at {path}");
+        return path;
+    }
+
+    /// <summary>
+    /// Asserts a fixture really was written by ToDoList rather than regenerated through this server.
+    /// Both custom-field fixtures are only worth having while they hold the literal tabs and newlines
+    /// the app writes — our own writer turns every one of those into a character reference, which
+    /// parses cleanly and would leave the assertions that depend on them passing against a file that
+    /// tested nothing. Shared so that a spelling learned about here reaches every fixture at once.
+    /// </summary>
+    public static void AssertAppAuthored(string path)
+    {
+        var raw = File.ReadAllText(path, Encoding.Unicode);
+
+        Assert.Contains("APPVER=\"9.2", raw);
+        foreach (var reference in new[] { "&#9;", "&#x9;", "&#10;", "&#xA;", "&#13;", "&#xD;" })
+        {
+            Assert.DoesNotContain(reference, raw);
+        }
     }
 }
