@@ -38,6 +38,27 @@ public class ParsingResilienceTests
     }
 
     [Fact]
+    public void A_character_reference_carriage_return_survives_an_unrelated_save()
+    {
+        // A CR written as &#xD; is explicitly exempt from XML end-of-line handling, so it means a
+        // carriage return and nothing else. Character data is therefore left exactly as loaded:
+        // folding it would rewrite a CR that belongs in an opaque CUSTOMCOMMENTS payload, and the
+        // rewrite would be committed the next time anything else on the task was saved.
+        var doc = TodoListDocument.Parse(
+            "<?xml version=\"1.0\" encoding=\"utf-16\"?>"
+            + "<TODOLIST PROJECTNAME=\"P\" NEXTUNIQUEID=\"2\"><TASK ID=\"1\" TITLE=\"t\">"
+            + "<CUSTOMCOMMENTS>payload&#xD;&#xA;second</CUSTOMCOMMENTS></TASK></TODOLIST>",
+            TestData.Clock);
+
+        doc.UpdateTask(1, new TodoListMcp.Core.Model.UpdateTaskRequest { Priority = 5 });
+
+        // The writer entitizes CR inside an attribute but emits it literally in text, so the payload
+        // comes back out as a real CRLF rather than as the reference it went in as. Either way the
+        // carriage return is still there, which is what has to hold.
+        Assert.Contains("payload\r\nsecond", doc.ToXmlString());
+    }
+
+    [Fact]
     public void A_crlf_in_comments_still_arrives_as_a_plain_newline()
     {
         // Turning attribute normalisation off also turns off end-of-line folding, so the reader folds

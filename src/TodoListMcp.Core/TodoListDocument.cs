@@ -63,7 +63,7 @@ public sealed class TodoListDocument
         {
             using var reader = WithoutAttributeNormalisation(new XmlTextReader(path));
             doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
-            FoldLineEndings(doc);
+            FoldAttributeLineEndings(doc);
         }
         catch (XmlException ex)
         {
@@ -80,7 +80,7 @@ public sealed class TodoListDocument
         {
             using var reader = WithoutAttributeNormalisation(new XmlTextReader(new StringReader(xml)));
             doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
-            FoldLineEndings(doc);
+            FoldAttributeLineEndings(doc);
         }
         catch (XmlException ex)
         {
@@ -109,32 +109,25 @@ public sealed class TodoListDocument
     }
 
     /// <summary>
-    /// Folds CRLF and a lone CR to LF throughout the document, in attribute values and character data
-    /// alike. Turning normalisation off is wholesale: it stops a newline inside an attribute becoming
-    /// a space, which is the point, but it also switches off end-of-line folding. This puts that back,
-    /// so the only thing that changes versus a normalising parser is that the newline survives — a
-    /// comment's text still arrives with LF endings, and a multi-value attribute no longer carries a
-    /// stray CR into each item.
+    /// Folds CRLF and a lone CR to LF in attribute values, which is what a normalising parser would
+    /// have done. Turning normalisation off is wholesale — it stops a newline inside an attribute
+    /// becoming a space, which is the point, but it also switches off end-of-line folding, leaving a
+    /// stray CR on every item of a multi-value attribute ToDoList wrote with CRLF.
+    ///
+    /// Character data is deliberately left exactly as loaded, which is also a small gain in fidelity
+    /// over the normalising reader this replaced. A CR there may be one the app meant to store — an
+    /// opaque CUSTOMCOMMENTS payload is bytes, not text — and a CR written as <c>&amp;#xD;</c> is
+    /// exempt from end-of-line handling altogether, so neither can be folded without risking a
+    /// rewrite that an unrelated save would then commit. Readers that want tidy line endings do it at
+    /// the point of use: see <see cref="ReadComments"/>.
     /// </summary>
-    private static void FoldLineEndings(XDocument doc)
+    private static void FoldAttributeLineEndings(XDocument doc)
     {
-        foreach (var e in doc.Descendants())
+        foreach (var a in doc.Descendants().Attributes())
         {
-            foreach (var a in e.Attributes())
-            {
-                var folded = Fold(a.Value);
-                if (!ReferenceEquals(folded, a.Value)) a.Value = folded;
-            }
-            foreach (var t in e.Nodes().OfType<XText>())
-            {
-                var folded = Fold(t.Value);
-                if (!ReferenceEquals(folded, t.Value)) t.Value = folded;
-            }
+            if (!a.Value.Contains('\r')) continue;
+            a.Value = a.Value.Replace("\r\n", "\n").Replace('\r', '\n');
         }
-
-        // Returns the same instance when there's nothing to fold, so untouched nodes aren't rewritten.
-        static string Fold(string value) =>
-            value.Contains('\r') ? value.Replace("\r\n", "\n").Replace('\r', '\n') : value;
     }
 
     /// <summary>Saves back to <see cref="FilePath"/> atomically (temp file + replace).</summary>
@@ -356,8 +349,14 @@ public sealed class TodoListDocument
     private static string? ReadComments(XElement e)
     {
         var child = e.Element("COMMENTS");
-        if (child is not null) return child.Value;
-        return (string?)e.Attribute("COMMENTS");
+        var text = child is not null ? child.Value : (string?)e.Attribute("COMMENTS");
+
+        // ToDoList writes CRLF here, and the reader no longer folds line endings in character data
+        // (see FoldAttributeLineEndings for why), so tidy them for the caller instead. Only this
+        // projection changes — the element keeps what the app wrote, so a save stays faithful and the
+        // rich CUSTOMCOMMENTS payload beside it is never touched.
+        if (text is null || !text.Contains('\r')) return text;
+        return text.Replace("\r\n", "\n").Replace('\r', '\n');
     }
 
     /// <summary>
