@@ -17,6 +17,62 @@ public class ParsingResilienceTests
             TestData.Clock);
 
     [Fact]
+    public void A_literal_newline_inside_an_attribute_separates_items_rather_than_becoming_a_space()
+    {
+        // ToDoList writes multi-value custom data as a literal newline inside the attribute and uses
+        // no character references at all. A normalising XML parser is obliged to replace that newline
+        // with a space, which silently runs the items together — so the reader turns normalisation
+        // off. Written here with real newlines in the source, not &#10;, because the character
+        // reference is the case that always worked.
+        var doc = TodoListDocument.Parse(
+            "<?xml version=\"1.0\" encoding=\"utf-16\"?>\n"
+            + "<TODOLIST PROJECTNAME=\"P\" NEXTUNIQUEID=\"2\">"
+            + "<CUSTOMATTRIBDEF ID=\"TAGS\" TYPE=\"1024\" ENABLED=\"1\" LISTDATA=\"red\r\ngreen\nblue\"/>"
+            + "<TASK ID=\"1\" TITLE=\"t\"><CUSTOMATTRIB ID=\"TAGS\" VALUE=\"red\r\nblue\"/></TASK>"
+            + "</TODOLIST>",
+            TestData.Clock);
+
+        // CRLF and a bare LF both separate, and neither leaves a stray carriage return behind.
+        Assert.Equal(new[] { "red", "green", "blue" }, doc.GetCustomAttributeDefinitions().Single().ListItems);
+        Assert.Equal(new[] { "red", "blue" }, doc.GetTask(1)!.CustomFields.Single().Values);
+    }
+
+    [Fact]
+    public void A_character_reference_carriage_return_survives_an_unrelated_save()
+    {
+        // A CR written as &#xD; is exempt from XML end-of-line handling, so it means a carriage
+        // return and nothing else. Nothing loaded is folded for that reason: a CR may belong to the
+        // value, and an unrelated save would commit the rewrite.
+        //
+        // Asserted on an attribute rather than on element text because the writer entitizes CR and
+        // LF separately there (&#xD; / &#xA;), so a fold shows up as the &#xD; vanishing. In text the
+        // writer emits NewLineChars for any line break, so a folded LF and an intact CRLF serialise
+        // identically and the test couldn't tell them apart.
+        var doc = TodoListDocument.Parse(
+            "<?xml version=\"1.0\" encoding=\"utf-16\"?>"
+            + "<TODOLIST PROJECTNAME=\"P\" NEXTUNIQUEID=\"2\">"
+            + "<CUSTOMATTRIBDEF ID=\"NOTE\" TYPE=\"0\" ENABLED=\"1\"/>"
+            + "<TASK ID=\"1\" TITLE=\"t\"><CUSTOMATTRIB ID=\"NOTE\" VALUE=\"a&#xD;&#xA;b\"/></TASK>"
+            + "</TODOLIST>",
+            TestData.Clock);
+
+        doc.UpdateTask(1, new TodoListMcp.Core.Model.UpdateTaskRequest { Priority = 5 });
+
+        Assert.Contains("VALUE=\"a&#xD;&#xA;b\"", doc.ToXmlString());
+    }
+
+    [Fact]
+    public void A_crlf_in_comments_still_arrives_as_a_plain_newline()
+    {
+        // Turning attribute normalisation off also turns off end-of-line folding, so the reader folds
+        // CRLF itself. Without that, every comment read from a real file would carry CR characters
+        // that were never there before.
+        var doc = Parse("TITLE=\"t\"><COMMENTS>line one\r\nline two</COMMENTS>");
+
+        Assert.Equal("line one\nline two", doc.GetTask(1)!.Comments);
+    }
+
+    [Fact]
     public void Legacy_comments_attribute_is_read_when_no_child_element()
     {
         var doc = Parse("""TITLE="T" COMMENTS="attribute notes">""");

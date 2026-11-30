@@ -187,8 +187,13 @@ internal static class CustomAttributeFormat
         foreach (var part in new[] { defaultPart, autoPart })
         {
             if (part.Length == 0) continue;
-            foreach (var item in part.Split(ItemSep))
+            foreach (var raw in part.Split(ItemSep))
+            {
+                // ToDoList serialises these with CRLF even though its own separator is a bare LF
+                // (NEWLINE in TDCCustomAttribData.cpp), so drop the CR the split leaves behind.
+                var item = raw.TrimEnd('\r');
                 if (!string.IsNullOrWhiteSpace(item)) items.Add(item);
+            }
         }
         return items.Distinct(StringComparer.Ordinal).ToList();
     }
@@ -211,8 +216,10 @@ internal static class CustomAttributeFormat
 
             id = id.ToUpperInvariant();
             var multi = defs.TryGetValue(id, out var def) && def.IsMultiValued;
+            // Split items lose a trailing CR for the same reason as DecodeListData. Value itself is
+            // left exactly as stored, since it's documented as the raw on-disk string.
             var items = multi
-                ? value.Split(ItemSep).Where(v => v.Length > 0).ToArray()
+                ? value.Split(ItemSep).Select(v => v.TrimEnd('\r')).Where(v => v.Length > 0).ToArray()
                 : new[] { value };
 
             values.Add(new CustomFieldValue

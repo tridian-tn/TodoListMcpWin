@@ -61,8 +61,8 @@ public sealed class TodoListDocument
         XDocument doc;
         try
         {
-            using var stream = File.OpenRead(path);
-            doc = XDocument.Load(stream, LoadOptions.PreserveWhitespace);
+            using var reader = WithoutAttributeNormalisation(new XmlTextReader(path));
+            doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
         }
         catch (XmlException ex)
         {
@@ -77,13 +77,42 @@ public sealed class TodoListDocument
         XDocument doc;
         try
         {
-            doc = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
+            using var reader = WithoutAttributeNormalisation(new XmlTextReader(new StringReader(xml)));
+            doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
         }
         catch (XmlException ex)
         {
             throw new InvalidTdlException($"Document is not valid XML: {ex.Message}", ex);
         }
         return new TodoListDocument(doc, clock ?? SystemClock.Instance, null);
+    }
+
+    /// <summary>
+    /// Turns off XML attribute-value normalisation, which both load paths need. ToDoList writes a
+    /// multi-select value and a list's LISTDATA as a literal newline inside the attribute, and writes
+    /// no character references at all; a normalising parser is obliged to replace that newline with a
+    /// space, which silently runs the items together before any of this code sees them. A tab matters
+    /// for the same reason — LISTDATA separates a list's declared items from its auto-collected ones
+    /// with one.
+    ///
+    /// Nothing is folded afterwards to compensate. Turning normalisation off also disables end-of-line
+    /// handling, so a value arrives with whatever line endings the file holds — ToDoList serialises
+    /// CRLF even though its own separator is a bare LF — and the places that split a value into items
+    /// drop the carriage return there instead. Rewriting it here would be indistinguishable from
+    /// rewriting a CR that arrived as an explicit <c>&amp;#xD;</c>, which the XML spec exempts from
+    /// end-of-line handling, or one that belongs to an opaque payload; an unrelated save would then
+    /// commit the change. Readers wanting tidy line endings do it at the point of use, as
+    /// <see cref="ReadComments"/> does.
+    ///
+    /// DTD processing is prohibited and the resolver dropped to keep the defaults
+    /// <see cref="XDocument.Load(Stream)"/> applied before.
+    /// </summary>
+    private static XmlTextReader WithoutAttributeNormalisation(XmlTextReader reader)
+    {
+        reader.Normalization = false;
+        reader.DtdProcessing = DtdProcessing.Prohibit;
+        reader.XmlResolver = null;
+        return reader;
     }
 
     /// <summary>Saves back to <see cref="FilePath"/> atomically (temp file + replace).</summary>
@@ -305,8 +334,14 @@ public sealed class TodoListDocument
     private static string? ReadComments(XElement e)
     {
         var child = e.Element("COMMENTS");
-        if (child is not null) return child.Value;
-        return (string?)e.Attribute("COMMENTS");
+        var text = child is not null ? child.Value : (string?)e.Attribute("COMMENTS");
+
+        // ToDoList writes CRLF here, and the reader no longer folds line endings in character data
+        // (see WithoutAttributeNormalisation for why), so tidy them for the caller instead. Only this
+        // projection changes — the element keeps what the app wrote, so a save stays faithful and the
+        // rich CUSTOMCOMMENTS payload beside it is never touched.
+        if (text is null || !text.Contains('\r')) return text;
+        return text.Replace("\r\n", "\n").Replace('\r', '\n');
     }
 
     /// <summary>
